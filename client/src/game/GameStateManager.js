@@ -687,6 +687,7 @@ export class GameStateManager {
   }
 
   processPlayerMove(playerIndex, direction, currentPlayerIndex = null) {
+    if (this.trialData?._finalized) return { success: false, reason: 'trial_finished' };
     if (this.isMoving) {
       return { success: false, reason: 'already_moving' };
     }
@@ -752,6 +753,7 @@ export class GameStateManager {
 
   // Apply human (player 1) and AI/GPT (player 2) moves in a single synchronized step
   processSynchronizedMoves(humanDirection, aiDirection) {
+    if (this.trialData?._finalized) return { success: false, reason: 'trial_finished' };
     if (this.isMoving) {
       return { success: false, reason: 'already_moving' };
     }
@@ -817,6 +819,7 @@ export class GameStateManager {
 
   // Generalized synchronized move: specify which player is the human (1 or 2)
   processSynchronizedMovesMapped(humanPlayerNumber, humanDirection, aiDirection) {
+    if (this.trialData?._finalized) return { success: false, reason: 'trial_finished' };
     if (this.isMoving) {
       return { success: false, reason: 'already_moving' };
     }
@@ -1397,11 +1400,12 @@ export class GameStateManager {
   }
 
   syncState(remoteState) {
+    if (this.trialData?._finalized) return;
     const recording = remoteState?.synchronizedRecording;
     if (recording && GameConfigUtils.isSynchronizedHumanTurnsEnabled(this.currentState?.experimentType)) {
       // Snapshot and state are one authoritative host turn. Never replace an
       // AI continuation or a later turn with a duplicate/delayed human packet.
-      if (this.trialData?.partnerFallbackOccurred || this.trialData?._finalized) return;
+      if (this.trialData?.partnerFallbackOccurred) return;
       if (recording.trialData?.trialIndex !== this.trialData?.trialIndex ||
           recording.trialData?.experimentType !== this.trialData?.experimentType ||
           recording.stepCount < this.stepCount) return;

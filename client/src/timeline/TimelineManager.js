@@ -422,6 +422,11 @@ export class TimelineManager {
    * Advance to next stage
    */
   nextStage() {
+    const stage = this.stages[this.currentStageIndex];
+    if (stage?.type === 'trial' &&
+        !this.getCompletedTrialResult(stage.experimentType, stage.experimentIndex, stage.trialIndex)) {
+      return;
+    }
     console.log(`➡️ Advancing from stage ${this.currentStageIndex} to ${this.currentStageIndex + 1}`);
     this.currentStageIndex++;
     this.runCurrentStage();
@@ -2009,27 +2014,18 @@ export class TimelineManager {
     // Emit event to show fixation display
     this.emit('show-fixation', { experimentType, experimentIndex, trialIndex });
 
-    // Add spacebar skip option for testing
     const handleSkip = (event) => {
       if (event.code === 'Space' || event.key === ' ') {
         event.preventDefault();
-        document.removeEventListener('keydown', handleSkip);
-        console.log('⏭️ Fixation skipped by user');
         this.nextStage();
       }
     };
     document.addEventListener('keydown', handleSkip);
-
-    // Auto-advance after fixation duration
-    console.log(`⏰ Setting fixation timeout for ${CONFIG.game.timing.fixationDuration}ms`);
-    const timeoutId = setTimeout(() => {
+    const timeoutId = setTimeout(() => this.nextStage(), CONFIG.game.timing.fixationDuration);
+    this.stageAdvanceCleanupHandler = () => {
+      clearTimeout(timeoutId);
       document.removeEventListener('keydown', handleSkip);
-      console.log(`⚡ Fixation completed for trial ${trialIndex} - advancing to next stage`);
-      this.nextStage();
-    }, CONFIG.game.timing.fixationDuration);
-
-    // Store timeout ID for potential cleanup
-    this.currentFixationTimeout = timeoutId;
+    };
   }
 
   runTrialStage(experimentType, experimentIndex, trialIndex) {
@@ -2093,10 +2089,21 @@ export class TimelineManager {
     });
   }
 
+  getCompletedTrialResult(experimentType, experimentIndex, trialIndex) {
+    const trials = this.experimentData.experiments[experimentType];
+    const result = trials?.[trials.length - 1];
+    if (typeof result?.success === 'boolean' &&
+        result.trialData?.experimentIndex === experimentIndex &&
+        result.trialData?.trialIndex === trialIndex) {
+      return result;
+    }
+    return null;
+  }
+
   showPostTrialStage(experimentType, experimentIndex, trialIndex) {
-    // Get the last trial result
-    const trialResult = this.experimentData.experiments[experimentType]?.[trialIndex];
-    const success = trialResult?.success || false;
+    const trialResult = this.getCompletedTrialResult(experimentType, experimentIndex, trialIndex);
+    if (!trialResult) return;
+    const success = trialResult.success;
 
     // Instead of creating a new page, show feedback as overlay on the current game canvas
     // Find the existing game canvas container

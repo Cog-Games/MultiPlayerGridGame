@@ -1113,6 +1113,7 @@ export class ExperimentManager {
   }
 
   handleTrialComplete(result) {
+    if (this.gameStateManager.trialData?._finalized) return;
     console.log('Trial completed:', result);
 
     // If we're using timeline manager, delegate to timeline handler
@@ -1479,7 +1480,8 @@ export class ExperimentManager {
         trialIndex: this.gameStateManager?.currentState?.trialIndex ?? null,
         trialSequenceId: this.gameStateManager?.currentState?.trialSequenceId || null
       };
-      const timeout = setTimeout(() => {
+      const onDeadline = () => {
+        if (this.gameStateManager.trialData?._finalized) return;
         const currentState = this.gameStateManager?.getCurrentState?.() || {};
         if (
           expectedTrialContext.trialSequenceId &&
@@ -1505,20 +1507,28 @@ export class ExperimentManager {
           console.log('Ignoring stale trial timeout for previous round:', expectedTrialContext);
           return;
         }
-        console.log('Game timeout reached');
-        this.handleTimelineTrialComplete({
-          success: false,
-          timeout: true,
-          ...expectedTrialContext
-        });
-      }, durationMs);
-      this.gameTimeoutId = timeout;
+        const gameApp = globalThis.window?.__GAME_APPLICATION__;
+        const result = { success: false, timeout: true, ...expectedTrialContext };
+        if (gameApp?.networkManager?.isConnected && gameApp.isKidKidSynchronizedTurnState()) {
+          if (gameApp.playerIndex === 0) {
+            gameApp.handleTrialComplete(result);
+          } else {
+            // Wait for the host's terminal board. If the partner disconnects
+            // or SA takes over after our deadline, resume local settlement.
+            this.gameTimeoutId = setTimeout(onDeadline, 1000);
+          }
+          return;
+        }
+        this.handleTimelineTrialComplete(result);
+      };
+      this.gameTimeoutId = setTimeout(onDeadline, durationMs);
     } else {
       try { if (!CONFIG?.debug?.disableConsoleLogs) console.log('[DEBUG] Timeline trial wall-clock time cap disabled for this trial'); } catch (_) {}
     }
   }
 
   handleTimelineTrialComplete(result) {
+    if (this.gameStateManager.trialData?._finalized) return;
     console.log('Timeline trial completed:', result);
 
     // Clear intervals

@@ -515,14 +515,6 @@ export class GameApplication {
       this.recordDataCheckpoint(eventType || 'timeline_checkpoint', payload || {}, options || {});
     });
 
-    // Handle trial feedback event
-    this.timelineManager.on('show-trial-feedback', (data) => {
-      console.log('📊 Timeline requesting trial feedback:', data);
-      if (this.experimentManager) {
-        this.experimentManager.handleTrialFeedback(data);
-      }
-    });
-
     // Handle any multiplayer-specific timeline events
     this.timelineManager.on('partner-connected', () => {
       console.log('👥 Partner connected via timeline');
@@ -1631,6 +1623,7 @@ export class GameApplication {
 
     // Game actions
     this.uiManager.on('player-move', async (direction) => {
+      if (this.gameStateManager.trialData?._finalized) return;
       // Always allow free movement in single-player experiments (1P1G, 1P2G)
       try {
         const state = this.gameStateManager?.getCurrentState?.();
@@ -1973,6 +1966,7 @@ export class GameApplication {
   }
 
   handleRemotePlayerAction(data) {
+    if (this.gameStateManager.trialData?._finalized || this.gameStateManager.trialData?.partnerFallbackOccurred) return;
     const { action } = data;
 
     if (this.isSinglePlayerExperimentState()) {
@@ -2093,6 +2087,7 @@ export class GameApplication {
   }
 
   tryResolveHumanHumanTurn() {
+    if (this.gameStateManager.trialData?._finalized) return;
     // Pending proposed moves
     const m0 = this._hhSync.pendingMoves[0];
     const m1 = this._hhSync.pendingMoves[1];
@@ -2185,6 +2180,12 @@ export class GameApplication {
 
     // Send completion to network only for shared 2P games. Warmups are local-only.
     if (!this.isSinglePlayerExperimentState(gameState) && this.networkManager && this.networkManager.isConnected) {
+      if (this.isKidKidSynchronizedTurnState()) {
+        finalPayload.synchronizedTurn = {
+          stepCount: this.gameStateManager.stepCount,
+          elapsedMs: Date.now() - this.gameStateManager.gameStartTime
+        };
+      }
       this.networkManager.sendTrialComplete(finalPayload);
     }
 
@@ -2197,6 +2198,7 @@ export class GameApplication {
   }
 
   handleRemoteTrialCompleted(payload) {
+    if (this.gameStateManager.trialData?._finalized || this.gameStateManager.trialData?.partnerFallbackOccurred) return;
     if (
       this.isSinglePlayerExperimentState() ||
       this.isSinglePlayerExperimentState(payload?.gameState)
@@ -2222,12 +2224,16 @@ export class GameApplication {
       }
 
       // Apply canonical end-of-trial state for consistency
-      if (payload && payload.gameState) {
-        this.gameStateManager.syncState(payload.gameState);
-      }
-      if (payload && payload.trialData) {
-        // Overwrite local trial data with authoritative copy (not the wrapper)
-        this.gameStateManager.trialData = { ...this.gameStateManager.trialData, ...payload.trialData };
+      if (payload.synchronizedTurn && payload.trialData && this.isKidKidSynchronizedTurnState()) {
+        this.gameStateManager.syncState({
+          ...payload.gameState,
+          synchronizedRecording: { ...payload.synchronizedTurn, trialData: payload.trialData }
+        });
+      } else {
+        if (payload.gameState) this.gameStateManager.syncState(payload.gameState);
+        if (payload.trialData) {
+          this.gameStateManager.trialData = { ...this.gameStateManager.trialData, ...payload.trialData };
+        }
       }
 
       // Update UI once with the final state
@@ -2505,6 +2511,8 @@ export class GameApplication {
   handleTrialEnd() {
     console.log('🔚 Trial end notification received - stopping inactivity tracking');
     this.stopInactivityTracking();
+    this._hhSync.pendingMoves = { 0: null, 1: null };
+    this.clearKidWaitingForTeammateResponse();
   }
 
   // Cleanup
