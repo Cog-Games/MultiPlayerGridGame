@@ -1,0 +1,18 @@
+# Render settings for the Prolific top-up with the prompts printed in the SI (experiment code = 9bd7fed).
+services:
+  - type: web
+    name: grid-game-si-prompt
+    runtime: node
+    plan: free
+    branch: prolific-si-prompt
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    autoDeployTrigger: "off"
+    envVars:
+      - key: NODE_VERSION
+        value: 20.15.1
+      - key: GPT_MODEL
+        value: gpt-4.1-mini
+      - key: OPENAI_API_KEY
+        sync: false
